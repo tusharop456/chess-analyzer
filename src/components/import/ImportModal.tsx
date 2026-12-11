@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SAMPLE_PGN } from '../../core/chess/gameManager';
 import {
   fetchChessComGames,
@@ -6,13 +6,21 @@ import {
   type ImportedGameSummary,
 } from '../../core/chess/pgnImporter';
 import type { SavedGameRecord, SavedGameSource } from '../../core/storage/db';
+import {
+  StateStore,
+  type ImportTab,
+  type ProfilePlatform,
+  type SavedProfilesState,
+} from '../../utils/stateStore';
 import { IconCheck, IconRefresh, IconTrash } from '../Icons';
 
-export type ImportTab = 'pgn' | 'chesscom' | 'lichess' | 'vault';
+export type { ImportTab } from '../../utils/stateStore';
 
 interface ImportModalProps {
   error: string | null;
   savedGames: SavedGameRecord[];
+  syncSignal?: { seq: number; platform: ProfilePlatform } | null;
+  onProfilesChange?: (profiles: SavedProfilesState) => void;
   onLoadGame: (
     pgn: string,
     source: SavedGameSource,
@@ -26,22 +34,152 @@ interface ImportModalProps {
 export function ImportModal({
   error,
   savedGames,
+  syncSignal = null,
+  onProfilesChange,
   onLoadGame,
   onResetBoard,
   onDeleteSavedGame,
 }: ImportModalProps) {
-  const [activeTab, setActiveTab] = useState<ImportTab>('pgn');
+  const [initialProfiles] = useState<SavedProfilesState>(() => StateStore.getSavedProfiles());
+  const [activeTab, setActiveTab] = useState<ImportTab>(initialProfiles.lastImportTab);
   const [pgnText, setPgnText] = useState(SAMPLE_PGN);
 
-  const [chessComUser, setChessComUser] = useState('');
+  const [chessComUser, setChessComUser] = useState(initialProfiles.chessComUsername);
+  const [savedChessComUser, setSavedChessComUser] = useState(initialProfiles.chessComUsername);
   const [chessComGames, setChessComGames] = useState<ImportedGameSummary[]>([]);
   const [chessComLoading, setChessComLoading] = useState(false);
   const [chessComError, setChessComError] = useState<string | null>(null);
 
-  const [lichessUser, setLichessUser] = useState('');
+  const [lichessUser, setLichessUser] = useState(initialProfiles.lichessUsername);
+  const [savedLichessUser, setSavedLichessUser] = useState(initialProfiles.lichessUsername);
   const [lichessGames, setLichessGames] = useState<ImportedGameSummary[]>([]);
   const [lichessLoading, setLichessLoading] = useState(false);
   const [lichessError, setLichessError] = useState<string | null>(null);
+
+  const autoFetchedRef = useRef<{ chesscom: boolean; lichess: boolean }>({
+    chesscom: false,
+    lichess: false,
+  });
+  const chessComInputRef = useRef<HTMLInputElement | null>(null);
+  const lichessInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleTabChange = useCallback(
+    (tab: ImportTab) => {
+      setActiveTab(tab);
+      const next = StateStore.setLastImportTab(tab);
+      onProfilesChange?.(next);
+    },
+    [onProfilesChange]
+  );
+
+  const runFetchChessCom = useCallback(
+    async (usernameToFetch: string) => {
+      const cleaned = usernameToFetch.trim();
+      setChessComLoading(true);
+      setChessComError(null);
+      try {
+        const games = await fetchChessComGames(cleaned);
+        setChessComGames(games);
+        if (cleaned) {
+          StateStore.saveProfileUsername('chesscom', cleaned);
+          const next = StateStore.setLastImportTab('chesscom');
+          setSavedChessComUser(cleaned);
+          setChessComUser(cleaned);
+          onProfilesChange?.(next);
+        }
+        if (games.length === 0) {
+          setChessComError('No games found in the latest monthly archive.');
+        }
+      } catch (err) {
+        setChessComError(err instanceof Error ? err.message : 'Failed to fetch Chess.com games.');
+        setChessComGames([]);
+      } finally {
+        setChessComLoading(false);
+      }
+    },
+    [onProfilesChange]
+  );
+
+  const runFetchLichess = useCallback(
+    async (usernameToFetch: string) => {
+      const cleaned = usernameToFetch.trim();
+      setLichessLoading(true);
+      setLichessError(null);
+      try {
+        const games = await fetchLichessGames(cleaned);
+        setLichessGames(games);
+        if (cleaned) {
+          StateStore.saveProfileUsername('lichess', cleaned);
+          const next = StateStore.setLastImportTab('lichess');
+          setSavedLichessUser(cleaned);
+          setLichessUser(cleaned);
+          onProfilesChange?.(next);
+        }
+        if (games.length === 0) {
+          setLichessError('No recent games found for this Lichess user.');
+        }
+      } catch (err) {
+        setLichessError(err instanceof Error ? err.message : 'Failed to fetch Lichess games.');
+        setLichessGames([]);
+      } finally {
+        setLichessLoading(false);
+      }
+    },
+    [onProfilesChange]
+  );
+
+  // Quick-sync shortcut from header toolbar (runs before auto-fetch so mount + sync only fetches once)
+  const lastHandledSyncSeq = useRef(0);
+  useEffect(() => {
+    if (!syncSignal || syncSignal.seq === lastHandledSyncSeq.current) return;
+    lastHandledSyncSeq.current = syncSignal.seq;
+
+    if (syncSignal.platform === 'chesscom' && savedChessComUser) {
+      handleTabChange('chesscom');
+      autoFetchedRef.current.chesscom = true;
+      void runFetchChessCom(savedChessComUser);
+    } else if (syncSignal.platform === 'lichess' && savedLichessUser) {
+      handleTabChange('lichess');
+      autoFetchedRef.current.lichess = true;
+      void runFetchLichess(savedLichessUser);
+    }
+  }, [syncSignal, savedChessComUser, savedLichessUser, handleTabChange, runFetchChessCom, runFetchLichess]);
+
+  // Zero-friction revisit: auto-fetch once when opening a remote tab with a saved username
+  useEffect(() => {
+    if (!initialProfiles.autoFetchOnOpen) return;
+
+    if (
+      activeTab === 'chesscom' &&
+      savedChessComUser &&
+      chessComGames.length === 0 &&
+      !chessComLoading &&
+      !autoFetchedRef.current.chesscom
+    ) {
+      autoFetchedRef.current.chesscom = true;
+      void runFetchChessCom(savedChessComUser);
+    } else if (
+      activeTab === 'lichess' &&
+      savedLichessUser &&
+      lichessGames.length === 0 &&
+      !lichessLoading &&
+      !autoFetchedRef.current.lichess
+    ) {
+      autoFetchedRef.current.lichess = true;
+      void runFetchLichess(savedLichessUser);
+    }
+  }, [
+    activeTab,
+    initialProfiles.autoFetchOnOpen,
+    savedChessComUser,
+    savedLichessUser,
+    chessComGames.length,
+    lichessGames.length,
+    chessComLoading,
+    lichessLoading,
+    runFetchChessCom,
+    runFetchLichess,
+  ]);
 
   const handlePgnSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,37 +188,33 @@ export function ImportModal({
 
   const handleFetchChessCom = async (e: React.FormEvent) => {
     e.preventDefault();
-    setChessComLoading(true);
-    setChessComError(null);
-    try {
-      const games = await fetchChessComGames(chessComUser);
-      setChessComGames(games);
-      if (games.length === 0) {
-        setChessComError('No games found in the latest monthly archive.');
-      }
-    } catch (err) {
-      setChessComError(err instanceof Error ? err.message : 'Failed to fetch Chess.com games.');
-      setChessComGames([]);
-    } finally {
-      setChessComLoading(false);
-    }
+    autoFetchedRef.current.chesscom = true;
+    await runFetchChessCom(chessComUser);
   };
 
   const handleFetchLichess = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLichessLoading(true);
-    setLichessError(null);
-    try {
-      const games = await fetchLichessGames(lichessUser);
-      setLichessGames(games);
-      if (games.length === 0) {
-        setLichessError('No recent games found for this Lichess user.');
-      }
-    } catch (err) {
-      setLichessError(err instanceof Error ? err.message : 'Failed to fetch Lichess games.');
+    autoFetchedRef.current.lichess = true;
+    await runFetchLichess(lichessUser);
+  };
+
+  const handleClearProfile = (platform: ProfilePlatform) => {
+    const next = StateStore.clearProfileUsername(platform);
+    onProfilesChange?.(next);
+    if (platform === 'chesscom') {
+      setSavedChessComUser('');
+      setChessComUser('');
+      setChessComGames([]);
+      setChessComError(null);
+      autoFetchedRef.current.chesscom = false;
+      chessComInputRef.current?.focus();
+    } else {
+      setSavedLichessUser('');
+      setLichessUser('');
       setLichessGames([]);
-    } finally {
-      setLichessLoading(false);
+      setLichessError(null);
+      autoFetchedRef.current.lichess = false;
+      lichessInputRef.current?.focus();
     }
   };
 
@@ -90,6 +224,43 @@ export function ImportModal({
     { id: 'lichess', label: 'Lichess' },
     { id: 'vault', label: `Saved Vault (${savedGames.length})` },
   ];
+
+  const renderSavedChip = (
+    platform: ProfilePlatform,
+    username: string,
+    loading: boolean,
+    onRefresh: () => void
+  ) => {
+    if (!username) return null;
+    return (
+      <div
+        data-testid={`saved-chip-${platform}`}
+        className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-[#161512]/80 px-2.5 py-1.5"
+      >
+        <span className="font-mono-tabular truncate text-[11px] text-[#d7dae0]">
+          Saved: <strong className="text-[#d4f854]">{username}</strong>
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onRefresh}
+            className="inline-flex min-h-[30px] items-center gap-1 rounded border border-white/14 bg-[#262421] px-2 py-1 text-[11px] font-semibold text-[#f5f7fa] transition-colors hover:border-white/30 disabled:opacity-50"
+          >
+            <IconRefresh className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleClearProfile(platform)}
+            className="inline-flex min-h-[30px] items-center gap-1 rounded border border-white/12 bg-[#201e1b] px-2 py-1 text-[11px] font-medium text-[#a1a6b0] transition-colors hover:border-red-400/40 hover:bg-red-500/15 hover:text-red-300"
+          >
+            <span>Switch Account</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const renderRemoteGames = (
     games: ImportedGameSummary[],
@@ -141,7 +312,7 @@ export function ImportModal({
             type="button"
             role="tab"
             aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
+            onClick={() => handleTabChange(tab.id)}
             className={`font-mono-tabular min-h-[36px] rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
               activeTab === tab.id
                 ? 'bg-[#d4f854] text-[#161512]'
@@ -213,6 +384,7 @@ export function ImportModal({
         <div>
           <form onSubmit={handleFetchChessCom} className="flex flex-wrap gap-2">
             <input
+              ref={chessComInputRef}
               type="text"
               value={chessComUser}
               onChange={(e) => setChessComUser(e.target.value)}
@@ -228,6 +400,10 @@ export function ImportModal({
               {chessComLoading ? 'Fetching...' : 'Fetch Games'}
             </button>
           </form>
+          {renderSavedChip('chesscom', savedChessComUser, chessComLoading, () => {
+            autoFetchedRef.current.chesscom = true;
+            void runFetchChessCom(savedChessComUser);
+          })}
           {chessComError && (
             <p role="alert" className="mt-2 text-xs text-amber-300">
               {chessComError}
@@ -241,6 +417,7 @@ export function ImportModal({
         <div>
           <form onSubmit={handleFetchLichess} className="flex flex-wrap gap-2">
             <input
+              ref={lichessInputRef}
               type="text"
               value={lichessUser}
               onChange={(e) => setLichessUser(e.target.value)}
@@ -256,6 +433,10 @@ export function ImportModal({
               {lichessLoading ? 'Fetching...' : 'Fetch Games'}
             </button>
           </form>
+          {renderSavedChip('lichess', savedLichessUser, lichessLoading, () => {
+            autoFetchedRef.current.lichess = true;
+            void runFetchLichess(savedLichessUser);
+          })}
           {lichessError && (
             <p role="alert" className="mt-2 text-xs text-amber-300">
               {lichessError}

@@ -14,6 +14,7 @@ import {
   IconArrows,
   IconExit,
   IconFlip,
+  IconRefresh,
   IconSkipForward,
   IconSpark,
 } from './components/Icons';
@@ -47,7 +48,12 @@ import {
   type SavedGameRecord,
   type SavedGameSource,
 } from './core/storage/db';
-import { StateStore, type UiPreferences } from './utils/stateStore';
+import {
+  StateStore,
+  type ProfilePlatform,
+  type SavedProfilesState,
+  type UiPreferences,
+} from './utils/stateStore';
 
 const ARROW_STYLES: ReadonlyArray<{ brush: string; lineWidth: number }> = [
   { brush: 'green', lineWidth: 10 },
@@ -64,6 +70,13 @@ interface FollowUpPreviewState {
 
 export function App() {
   const [prefs, setPrefs] = useState<UiPreferences>(() => StateStore.load());
+  const [savedProfiles, setSavedProfiles] = useState<SavedProfilesState>(() =>
+    StateStore.getSavedProfiles()
+  );
+  const [syncSignal, setSyncSignal] = useState<{
+    seq: number;
+    platform: ProfilePlatform;
+  } | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>('moves');
 
   const [tree, setTree] = useState<MoveTree>(() => {
@@ -655,6 +668,31 @@ export function App() {
   const atStart = tree.currentId === tree.root.id;
   const hasNext = currentNode.ply < branchTotalPlies;
 
+  const quickSyncPlatform: ProfilePlatform | null = useMemo(() => {
+    if (savedProfiles.lastImportTab === 'lichess' && savedProfiles.lichessUsername) {
+      return 'lichess';
+    }
+    if (savedProfiles.lastImportTab === 'chesscom' && savedProfiles.chessComUsername) {
+      return 'chesscom';
+    }
+    if (savedProfiles.chessComUsername) return 'chesscom';
+    if (savedProfiles.lichessUsername) return 'lichess';
+    return null;
+  }, [savedProfiles]);
+
+  const handleQuickSync = useCallback(() => {
+    if (!quickSyncPlatform) return;
+    setMobileTab('import');
+    setSyncSignal((prev) => ({
+      seq: (prev?.seq ?? 0) + 1,
+      platform: quickSyncPlatform,
+    }));
+  }, [quickSyncPlatform]);
+
+  const handleProfilesChange = useCallback((profiles: SavedProfilesState) => {
+    setSavedProfiles(profiles);
+  }, []);
+
   const topPlayerColor: 'white' | 'black' = boardOrientation === 'white' ? 'black' : 'white';
   const bottomPlayerColor: 'white' | 'black' = boardOrientation === 'white' ? 'white' : 'black';
 
@@ -691,6 +729,19 @@ export function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {quickSyncPlatform && !isDrillActive && (
+              <button
+                type="button"
+                data-testid="quick-sync-btn"
+                onClick={handleQuickSync}
+                title={`Sync latest games from ${quickSyncPlatform === 'chesscom' ? 'Chess.com' : 'Lichess'}`}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#d4f854]/40 bg-[#d4f854]/10 px-2 py-1.5 text-[11px] font-semibold text-[#d4f854] transition-colors hover:bg-[#d4f854]/20 active:scale-[0.98] sm:px-2.5 sm:text-xs"
+              >
+                <IconRefresh className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sync Games</span>
+                <span className="sm:hidden">Sync</span>
+              </button>
+            )}
             {!isDrillActive && !isReviewing && hasMoves && (
               <button
                 type="button"
@@ -1027,6 +1078,8 @@ export function App() {
                     <ImportModal
                       error={tree.error}
                       savedGames={savedGames}
+                      syncSignal={syncSignal}
+                      onProfilesChange={handleProfilesChange}
                       onLoadGame={handleLoadGame}
                       onResetBoard={handleResetBoard}
                       onDeleteSavedGame={handleDeleteSavedGame}
@@ -1075,6 +1128,8 @@ export function App() {
                   <ImportModal
                     error={tree.error}
                     savedGames={savedGames}
+                    syncSignal={syncSignal}
+                    onProfilesChange={handleProfilesChange}
                     onLoadGame={handleLoadGame}
                     onResetBoard={handleResetBoard}
                     onDeleteSavedGame={handleDeleteSavedGame}

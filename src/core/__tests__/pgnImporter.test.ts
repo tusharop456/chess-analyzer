@@ -47,9 +47,11 @@ describe('pgnImporter', () => {
     expect(games[0]?.id).toBe('new-game');
     expect(games[0]?.source).toBe('chesscom');
     expect(games[0]?.result).toBe('0-1');
+    expect(games[0]?.userSide).toBe('black');
     expect(games[0]?.timeControl).toBe('bullet');
     expect(games[1]?.id).toBe('old-game');
     expect(games[1]?.result).toBe('1-0');
+    expect(games[1]?.userSide).toBe('white');
   });
 
   it('fetches and parses Lichess NDJSON games', async () => {

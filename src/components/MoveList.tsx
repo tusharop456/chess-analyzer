@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { ClassifiedMove, MoveClassification } from '../core/analysis/classifier';
 import type { MoveNode } from '../core/chess/moveTree';
+import { IconPromote, IconStart, IconTrash } from './Icons';
+import { NavControls } from './NavControls';
 
 interface MoveListProps {
   root: MoveNode;
@@ -10,23 +12,26 @@ interface MoveListProps {
   branchTotalPlies: number;
   result: string;
   classifiedByNodeId?: Record<string, ClassifiedMove>;
+  hasNextMistake?: boolean;
+  showNavFooter?: boolean;
   onSelectNode: (id: string) => void;
   onPrev: () => void;
   onNext: () => void;
   onStart: () => void;
   onEnd: () => void;
+  onNextMistake?: () => void;
   onPromoteVariation: (id: string) => void;
   onDeleteVariation: (id: string) => void;
-  onFlipBoard: () => void;
 }
 
 const BADGE_CONFIG: Partial<
   Record<MoveClassification, { symbol: string; className: string; label: string }>
 > = {
   best: { symbol: '★', className: 'text-lime-400', label: 'Best move' },
-  great: { symbol: '!', className: 'text-emerald-400', label: 'Great move' },
+  great: { symbol: '!', className: 'text-sky-400', label: 'Great move' },
   brilliant: { symbol: '!!', className: 'text-teal-300', label: 'Brilliant move' },
-  inaccuracy: { symbol: '?!', className: 'text-sky-400', label: 'Inaccuracy' },
+  book: { symbol: 'B', className: 'text-[#C8A882]', label: 'Book move' },
+  inaccuracy: { symbol: '?!', className: 'text-yellow-400', label: 'Inaccuracy' },
   mistake: { symbol: '?', className: 'text-amber-400', label: 'Mistake' },
   blunder: { symbol: '??', className: 'text-red-400', label: 'Blunder' },
 };
@@ -93,10 +98,9 @@ function VariationBranch({
 
   return (
     <div
-      className={`my-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 rounded border-l border-white/15 pl-2 text-[11px] ${depth > 1 ? 'ml-2 bg-white/[0.02] py-0.5' : 'ml-1 bg-white/[0.03] py-1 pr-1.5'
+      className={`my-1 flex flex-wrap items-center gap-x-1 gap-y-1 rounded-md border-l-2 border-white/15 pl-2 text-[11px] ${depth > 1 ? 'ml-2 bg-white/[0.02] py-1' : 'ml-1 bg-white/[0.03] py-1.5 pr-1.5'
         }`}
     >
-      <span className="font-mono-tabular text-[#7c818c] select-none">(</span>
       {sequence.map(({ node, siblings, forceNumber }, idx) => {
         const isActive = currentId === node.id;
         const prefix =
@@ -107,29 +111,34 @@ function VariationBranch({
               : '';
 
         return (
-          <span key={node.id} className="inline-flex flex-wrap items-center gap-0.5">
+          <span key={node.id} className="inline-flex flex-wrap items-center gap-1">
             {idx === 0 && (
-              <span className="mr-0.5 inline-flex items-center gap-0.5">
+              <span className="mr-0.5 inline-flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => onPromoteVariation(node.id)}
                   title="Promote variation to mainline"
-                  aria-label={`Promote ${node.san} variation`}
-                  className="rounded px-1 text-[10px] text-[#7c818c] hover:bg-white/10 hover:text-[#d4f854]"
+                  aria-label={`Promote ${node.san} variation to mainline`}
+                  className="inline-flex items-center gap-1 rounded border border-white/12 bg-[#201e1b] px-1.5 py-0.5 text-[10px] font-medium text-[#d7dae0] transition-colors hover:border-[#d4f854]/45 hover:text-[#d4f854]"
                 >
-                  ↑
+                  <IconPromote className="h-3 w-3" />
+                  <span>Promote Line</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onDeleteVariation(node.id)}
-                  title="Delete variation"
-                  aria-label={`Delete ${node.san} variation`}
-                  className="rounded px-1 text-[10px] text-[#7c818c] hover:bg-white/10 hover:text-red-300"
+                  title="Delete this variation line"
+                  aria-label={`Delete ${node.san} variation line`}
+                  className="inline-flex items-center gap-1 rounded border border-white/12 bg-[#201e1b] px-1.5 py-0.5 text-[10px] font-medium text-[#a1a6b0] transition-colors hover:border-red-400/40 hover:bg-red-500/15 hover:text-red-300"
                 >
-                  ×
+                  <IconTrash className="h-3 w-3" />
+                  <span>Delete Line</span>
                 </button>
               </span>
             )}
+            <span className="font-mono-tabular text-[#7c818c] select-none">
+              {idx === 0 ? '(' : ''}
+            </span>
             <button
               ref={isActive ? activeRef : undefined}
               type="button"
@@ -170,14 +179,16 @@ export function MoveList({
   branchTotalPlies,
   result,
   classifiedByNodeId,
+  hasNextMistake = false,
+  showNavFooter = true,
   onSelectNode,
   onPrev,
   onNext,
   onStart,
   onEnd,
+  onNextMistake,
   onPromoteVariation,
   onDeleteVariation,
-  onFlipBoard,
 }: MoveListProps) {
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -220,40 +231,6 @@ export function MoveList({
     activeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [currentId]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'TEXTAREA' ||
-          target.tagName === 'INPUT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        onPrev();
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        onNext();
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        onStart();
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        onEnd();
-      } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault();
-        onFlipBoard();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onPrev, onNext, onStart, onEnd, onFlipBoard]);
-
   const atStart = currentId === root.id;
   const hasNext = currentPly < branchTotalPlies;
 
@@ -269,19 +246,20 @@ export function MoveList({
         <button
           type="button"
           onClick={onStart}
-          className={`font-mono-tabular rounded px-2 py-0.5 text-[11px] transition-colors ${atStart
-            ? 'bg-[#d4f854] font-semibold text-[#161512]'
-            : 'text-[#a1a6b0] hover:bg-white/10 hover:text-[#f5f7fa]'
+          className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${atStart
+            ? 'bg-[#d4f854] text-[#161512]'
+            : 'border border-white/12 bg-[#201e1b] text-[#d7dae0] hover:border-white/25 hover:text-[#f5f7fa]'
             }`}
         >
-          Start
+          <IconStart className="h-3 w-3" />
+          <span>Start</span>
         </button>
       </div>
 
-      <div className="util-scroll h-60 overflow-y-auto px-2 py-2 sm:h-68">
+      <div className="util-scroll h-56 overflow-y-auto px-2.5 py-2 sm:h-64">
         {rows.length === 0 ? (
           <div className="flex h-full items-center justify-center px-4 text-center text-xs text-[#a1a6b0]">
-            Make a move on the board or paste a PGN below to inspect lines.
+            Make a move on the board or load a PGN to inspect lines.
           </div>
         ) : (
           <div className="space-y-0.5">
@@ -297,11 +275,10 @@ export function MoveList({
                       ref={currentId === row.white.id ? activeRef : undefined}
                       type="button"
                       onClick={() => onSelectNode(row.white!.id)}
-                      className={`font-mono-tabular flex items-center justify-between rounded px-2 py-1 text-left text-xs font-medium transition-colors sm:text-sm ${
-                        currentId === row.white.id
-                          ? 'bg-[#d4f854] font-bold text-[#161512]'
-                          : 'text-[#f5f7fa] hover:bg-white/10'
-                      }`}
+                      className={`font-mono-tabular flex min-h-[34px] items-center justify-between rounded px-2 py-1 text-left text-xs font-medium transition-colors sm:text-sm ${currentId === row.white.id
+                        ? 'bg-[#d4f854] font-bold text-[#161512]'
+                        : 'text-[#f5f7fa] hover:bg-white/10'
+                        }`}
                     >
                       <span>{row.white.san}</span>
                       <MoveBadge
@@ -318,11 +295,10 @@ export function MoveList({
                       ref={currentId === row.black.id ? activeRef : undefined}
                       type="button"
                       onClick={() => onSelectNode(row.black!.id)}
-                      className={`font-mono-tabular flex items-center justify-between rounded px-2 py-1 text-left text-xs font-medium transition-colors sm:text-sm ${
-                        currentId === row.black.id
-                          ? 'bg-[#d4f854] font-bold text-[#161512]'
-                          : 'text-[#f5f7fa] hover:bg-white/10'
-                      }`}
+                      className={`font-mono-tabular flex min-h-[34px] items-center justify-between rounded px-2 py-1 text-left text-xs font-medium transition-colors sm:text-sm ${currentId === row.black.id
+                        ? 'bg-[#d4f854] font-bold text-[#161512]'
+                        : 'text-[#f5f7fa] hover:bg-white/10'
+                        }`}
                     >
                       <span>{row.black.san}</span>
                       <MoveBadge
@@ -371,49 +347,21 @@ export function MoveList({
         )}
       </div>
 
-      {/* Navigation toolbar */}
-      <div className="grid grid-cols-4 gap-1.5 border-t border-white/10 bg-[#1c1a17]/75 p-2">
-        <button
-          type="button"
-          onClick={onStart}
-          disabled={atStart}
-          aria-label="First move"
-          title="First move (Home)"
-          className="font-mono-tabular rounded-md border border-white/10 bg-[#262421] py-2 text-xs font-semibold text-[#f5f7fa] transition-colors hover:border-white/25 hover:bg-[#312e2a] disabled:cursor-not-allowed disabled:opacity-35"
-        >
-          |&lt;
-        </button>
-        <button
-          type="button"
-          onClick={onPrev}
-          disabled={atStart}
-          aria-label="Previous move"
-          title="Previous move (Left Arrow)"
-          className="font-mono-tabular rounded-md border border-white/10 bg-[#262421] py-2 text-xs font-semibold text-[#f5f7fa] transition-colors hover:border-white/25 hover:bg-[#312e2a] disabled:cursor-not-allowed disabled:opacity-35"
-        >
-          &lt;
-        </button>
-        <button
-          type="button"
-          onClick={onNext}
-          disabled={!hasNext}
-          aria-label="Next move"
-          title="Next move (Right Arrow)"
-          className="font-mono-tabular rounded-md border border-white/10 bg-[#262421] py-2 text-xs font-semibold text-[#f5f7fa] transition-colors hover:border-white/25 hover:bg-[#312e2a] disabled:cursor-not-allowed disabled:opacity-35"
-        >
-          &gt;
-        </button>
-        <button
-          type="button"
-          onClick={onEnd}
-          disabled={!hasNext}
-          aria-label="Last move"
-          title="Last move (End)"
-          className="font-mono-tabular rounded-md border border-white/10 bg-[#262421] py-2 text-xs font-semibold text-[#f5f7fa] transition-colors hover:border-white/25 hover:bg-[#312e2a] disabled:cursor-not-allowed disabled:opacity-35"
-        >
-          &gt;|
-        </button>
-      </div>
+      {showNavFooter && (
+        <div className="border-t border-white/10 bg-[#1c1a17]/75 p-2.5">
+          <NavControls
+            atStart={atStart}
+            hasNext={hasNext}
+            hasNextMistake={hasNextMistake}
+            onStart={onStart}
+            onPrev={onPrev}
+            onNext={onNext}
+            onEnd={onEnd}
+            onNextMistake={onNextMistake}
+            size="compact"
+          />
+        </div>
+      )}
     </section>
   );
 }

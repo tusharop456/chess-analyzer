@@ -9,6 +9,19 @@ export interface ImportedGameSummary {
   date: string;
   timeControl: string;
   pgn: string;
+  userSide?: 'white' | 'black';
+}
+
+function detectUserSide(
+  username: string,
+  white: string,
+  black: string
+): 'white' | 'black' | undefined {
+  const target = username.trim().toLowerCase();
+  if (!target) return undefined;
+  if (white.trim().toLowerCase() === target) return 'white';
+  if (black.trim().toLowerCase() === target) return 'black';
+  return undefined;
 }
 
 export type FetchLike = typeof fetch;
@@ -137,16 +150,21 @@ export async function fetchChessComGames(
     .sort((a, b) => (b.end_time ?? 0) - (a.end_time ?? 0))
     .slice(0, 20);
 
-  return rawGames.map((g, idx) => ({
-    id: g.uuid ?? g.url ?? `chesscom-${g.end_time ?? idx}-${idx}`,
-    source: 'chesscom',
-    white: g.white?.username ?? 'White',
-    black: g.black?.username ?? 'Black',
-    result: chessComResult(g),
-    date: formatEpochDate(g.end_time, true),
-    timeControl: g.time_class ?? g.time_control ?? 'standard',
-    pgn: g.pgn,
-  }));
+  return rawGames.map((g, idx) => {
+    const white = g.white?.username ?? 'White';
+    const black = g.black?.username ?? 'Black';
+    return {
+      id: g.uuid ?? g.url ?? `chesscom-${g.end_time ?? idx}-${idx}`,
+      source: 'chesscom',
+      white,
+      black,
+      result: chessComResult(g),
+      date: formatEpochDate(g.end_time, true),
+      timeControl: g.time_class ?? g.time_control ?? 'standard',
+      pgn: g.pgn,
+      userSide: detectUserSide(cleanUser, white, black),
+    };
+  });
 }
 
 export async function fetchLichessGames(
@@ -210,6 +228,7 @@ export async function fetchLichessGames(
       date: formatEpochDate(parsed.createdAt, false),
       timeControl: parsed.speed ?? parsed.perf ?? 'standard',
       pgn: parsed.pgn,
+      userSide: detectUserSide(cleanUser, white, black),
     });
   }
 

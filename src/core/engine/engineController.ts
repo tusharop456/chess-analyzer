@@ -45,6 +45,7 @@ export interface SingleEvalResult {
   fen: string;
   score: NormalizedScore;
   bestMoveUci: string | null;
+  bestPvUci: string[];
   depth: number;
   nodes: number;
 }
@@ -382,10 +383,13 @@ export class EngineController {
         this.pendingOneShot = null;
         oneShot.cleanupSignal?.();
         const line = oneShot.lastLine;
+        const resolvedBest = bestmove ?? line?.pv[0] ?? null;
+        const bestPvUci = (line?.pv && line.pv.length > 0 ? line.pv : resolvedBest ? [resolvedBest] : []).slice(0, 6);
         oneShot.resolve({
           fen: finishedFen,
           score: line?.score ?? { type: 'cp', value: 0 },
-          bestMoveUci: bestmove ?? line?.pv[0] ?? null,
+          bestMoveUci: resolvedBest,
+          bestPvUci,
           depth: line?.depth ?? 0,
           nodes: line?.nodes ?? oneShot.targetNodes,
         });

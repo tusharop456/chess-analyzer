@@ -4,7 +4,9 @@ import type { Api } from 'chessground/api';
 import type { DrawShape } from 'chessground/draw';
 import type { Key } from 'chessground/types';
 import type { Color, SquareName } from 'chessops/types';
+import type { MoveClassification } from '../core/analysis/classifier';
 import type { BoardDests } from '../core/chess/gameManager';
+import { MoveBadgeOverlay } from './board/MoveBadgeOverlay';
 
 interface ChessBoardProps {
   fen: string;
@@ -15,6 +17,8 @@ interface ChessBoardProps {
   dests: BoardDests;
   autoShapes: DrawShape[];
   resetSeq?: number;
+  badgeSquare?: SquareName;
+  badgeClassification?: MoveClassification;
   onMove: (orig: SquareName, dest: SquareName) => void;
 }
 
@@ -27,6 +31,8 @@ export function ChessBoard({
   dests,
   autoShapes,
   resetSeq = 0,
+  badgeSquare,
+  badgeClassification,
   onMove,
 }: ChessBoardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -132,6 +138,11 @@ export function ChessBoard({
   return (
     <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-white/15 bg-[#262421] shadow-[0_24px_48px_-12px_rgba(0,0,0,0.65)]">
       <div ref={containerRef} className="h-full w-full" />
+      <MoveBadgeOverlay
+        square={badgeSquare}
+        classification={badgeClassification}
+        orientation={orientation}
+      />
     </div>
   );
 }

@@ -77,10 +77,26 @@ body {
   animation: panelEnter 0.35s var(--ease-spring) both;
 }
 
+@keyframes badgePop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.badge-pop {
+  animation: badgePop 0.24s var(--ease-spring) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .eval-bar-fill,
   .tempered-glass,
-  .panel-enter {
+  .panel-enter,
+  .badge-pop {
     animation: none !important;
     transition: none !important;
   }

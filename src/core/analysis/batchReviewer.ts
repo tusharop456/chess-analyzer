@@ -13,6 +13,7 @@ import {
   type GameReviewSummary,
   type PlyEvalSnapshot,
 } from './classifier';
+import { detectOpening } from './openingBook';
 
 export const MT_NODE_BUDGET = 80_000;
 export const ST_OR_MOBILE_NODE_BUDGET = 30_000;
@@ -56,9 +57,17 @@ function cacheEntryToSnapshot(entry: EvalCacheEntry): PlyEvalSnapshot {
       ? { type: 'mate', value: entry.scoreMate }
       : { type: 'cp', value: entry.scoreCp ?? 0 };
 
+  const bestPvUci =
+    entry.bestPvUci && entry.bestPvUci.length > 0
+      ? entry.bestPvUci.slice(0, 6)
+      : entry.bestMoveUci
+        ? [entry.bestMoveUci]
+        : [];
+
   return {
     score,
     bestMoveUci: entry.bestMoveUci,
+    bestPvUci,
     depth: entry.depth,
     nodes: entry.nodes,
   };
@@ -160,6 +169,7 @@ export class BatchReviewer {
         evalsByPly[node.ply] = {
           score: result.score,
           bestMoveUci: result.bestMoveUci,
+          bestPvUci: result.bestPvUci,
           depth: result.depth,
           nodes: result.nodes,
         };
@@ -168,6 +178,7 @@ export class BatchReviewer {
           scoreCp: result.score.type === 'cp' ? result.score.value : null,
           scoreMate: result.score.type === 'mate' ? result.score.value : null,
           bestMoveUci: result.bestMoveUci,
+          bestPvUci: result.bestPvUci,
           depth: result.depth,
           nodes: result.nodes,
         });
@@ -176,7 +187,11 @@ export class BatchReviewer {
         options.onProgress?.({ completed, total, cachedHits });
       }
 
-      return classifyGame(mainlineNodes, evalsByPly, options.classifierConfig);
+      const opening = detectOpening(mainlineNodes.map((n) => n.fen));
+      return classifyGame(mainlineNodes, evalsByPly, {
+        bookLastPly: opening?.lastBookPly ?? 0,
+        ...options.classifierConfig,
+      });
     } finally {
       this.running = false;
       this.abortController = null;

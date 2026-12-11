@@ -78,6 +78,7 @@ describe('BatchReviewer & OpeningBook', () => {
           fen,
           score: { type: 'cp', value: 20 },
           bestMoveUci: 'e7e5',
+          bestPvUci: ['e7e5'],
           depth: 13,
           nodes,
         };
@@ -137,6 +138,7 @@ describe('BatchReviewer & OpeningBook', () => {
           fen,
           score: { type: 'cp', value: 15 },
           bestMoveUci: 'e2e4',
+          bestPvUci: ['e2e4'],
           depth: 10,
           nodes,
         };

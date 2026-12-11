@@ -12,6 +12,7 @@ interface EngineHeaderProps {
   isGameOver: boolean;
   outcomeText: string | null;
   drillActive?: boolean;
+  compact?: boolean;
   onPlayUci: (uci: string) => void;
 }
 
@@ -24,6 +25,7 @@ export function EngineHeader({
   isGameOver,
   outcomeText,
   drillActive = false,
+  compact = false,
   onPlayUci,
 }: EngineHeaderProps) {
   const linesWithSan = useMemo(() => {
@@ -38,6 +40,61 @@ export function EngineHeader({
   const topLine = linesWithSan[0] ?? null;
   const npsDisplay =
     topLine?.nps !== undefined ? `${Math.round(topLine.nps / 1000)} kn/s` : null;
+
+  if (compact) {
+    const scoreLabel = topLine ? formatEvalScore(topLine.score) : '0.0';
+    const isPositive =
+      topLine && (topLine.score.type === 'mate' ? topLine.score.value >= 0 : topLine.score.value >= 25);
+    const isNegative =
+      topLine && (topLine.score.type === 'mate' ? topLine.score.value < 0 : topLine.score.value <= -25);
+
+    return (
+      <section
+        className="tempered-glass flex items-center gap-2 rounded-lg px-2.5 py-1.5"
+        aria-label="Compact engine telemetry"
+      >
+        <span
+          className={`inline-block h-2 w-2 shrink-0 rounded-full ${
+            status === 'searching'
+              ? 'bg-[#d4f854] shadow-[0_0_6px_#d4f854]'
+              : status === 'error'
+                ? 'bg-red-400'
+                : status === 'loading'
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400'
+          }`}
+          aria-hidden="true"
+        />
+
+        <span
+          className={`font-mono-tabular shrink-0 rounded px-1.5 py-0.5 text-xs font-bold ${
+            drillActive
+              ? 'border border-white/15 bg-[#201e1b] text-[#a1a6b0]'
+              : isPositive
+                ? 'bg-[#eeece8] text-[#161512]'
+                : isNegative
+                  ? 'border border-white/15 bg-[#161512] text-[#f5f7fa]'
+                  : 'border border-white/10 bg-[#201e1b] text-[#f5f7fa]'
+          }`}
+        >
+          {drillActive ? 'DRILL' : scoreLabel}
+        </span>
+
+        <span className="font-mono-tabular min-w-0 flex-1 truncate text-xs text-[#d7dae0]">
+          {drillActive
+            ? 'Engine lines hidden during drill'
+            : isGameOver && outcomeText
+              ? outcomeText
+              : topLine?.sanLine || (status === 'loading' ? 'Starting Stockfish...' : 'Analyzing...')}
+        </span>
+
+        <span className="font-mono-tabular shrink-0 rounded border border-white/10 bg-[#161512] px-1.5 py-0.5 text-[10px] font-semibold text-[#a1a6b0]">
+          {multiThreaded ? 'MT WASM' : '1T WASM'}
+          {topLine && !drillActive ? ` · d${topLine.depth}` : ''}
+        </span>
+      </section>
+    );
+  }
 
   return (
     <section

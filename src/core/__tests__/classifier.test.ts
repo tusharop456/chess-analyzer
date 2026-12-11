@@ -67,4 +67,31 @@ describe('classifier', () => {
     });
     expect(strictSummary.movesByPly[2]?.classification).toBe('blunder');
   });
+
+  it('detects brilliant sacrifices and great turning-point moves', () => {
+    const operaTree = MoveTree.fromPgn(
+      '1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 *'
+    );
+    const operaLine = operaTree.getMainline();
+    const evals: Record<number, PlyEvalSnapshot> = {};
+    for (const node of operaLine) {
+      evals[node.ply] = {
+        score: { type: 'cp', value: 50 },
+        bestMoveUci: node.children[0]?.uci ?? null,
+        depth: 14,
+        nodes: 80000,
+      };
+    }
+    // Make ply 18 -> 19 (10. Nxb5) top engine move with +320 cp
+    evals[18] = { score: { type: 'cp', value: 300 }, bestMoveUci: 'c3b5', depth: 14, nodes: 80000 };
+    evals[19] = { score: { type: 'cp', value: 320 }, bestMoveUci: 'c6b5', depth: 14, nodes: 80000 };
+
+    // Also make ply 13 -> 14 (7... Qe7) a Great move saving a critical position (win% jumps from 30% to 52% for Black)
+    evals[13] = { score: { type: 'cp', value: 220 }, bestMoveUci: 'd8e7', depth: 14, nodes: 80000 };
+    evals[14] = { score: { type: 'cp', value: -20 }, bestMoveUci: 'b1c3', depth: 14, nodes: 80000 };
+
+    const summary = classifyGame(operaLine, evals);
+    expect(summary.movesByPly[19]?.classification).toBe('brilliant');
+    expect(summary.movesByPly[14]?.classification).toBe('great');
+  });
 });

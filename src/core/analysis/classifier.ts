@@ -1,4 +1,7 @@
-import type { Color } from 'chessops/types';
+import type { Position } from 'chessops/chess';
+import { isNormal, type Color, type Role } from 'chessops/types';
+import { opposite, parseUci } from 'chessops/util';
+import { positionFromFen } from '../chess/gameManager';
 import type { MoveNode } from '../chess/moveTree';
 import type { NormalizedScore } from '../engine/uciParser';
 
@@ -19,6 +22,7 @@ export interface ClassifierConfig {
   goodMaxDeltaW: number;
   inaccuracyMaxDeltaW: number;
   mistakeMaxDeltaW: number;
+  bookLastPly?: number;
 }
 
 export const DEFAULT_CLASSIFIER_CONFIG: ClassifierConfig = {
@@ -32,6 +36,7 @@ export const DEFAULT_CLASSIFIER_CONFIG: ClassifierConfig = {
 export interface PlyEvalSnapshot {
   score: NormalizedScore;
   bestMoveUci: string | null;
+  bestPvUci?: string[];
   depth: number;
   nodes: number;
 }
@@ -47,8 +52,11 @@ export interface ClassifiedMove {
   winAfterWhite: number;
   deltaW: number;
   accuracy: number;
+  evalBefore: NormalizedScore;
   evalAfter: NormalizedScore;
   bestMoveUci: string | null;
+  bestPvUci: string[];
+  followUpPvUci: string[];
 }
 
 export type ClassificationCounts = Record<MoveClassification, number>;
@@ -68,6 +76,15 @@ export interface GameReviewSummary {
   black: SideSummary;
 }
 
+const PIECE_VALUES: Record<Role, number> = {
+  pawn: 1,
+  knight: 3,
+  bishop: 3,
+  rook: 5,
+  queen: 9,
+  king: 0,
+};
+
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
@@ -84,6 +101,18 @@ function emptyCounts(): ClassificationCounts {
     mistake: 0,
     blunder: 0,
   };
+}
+
+/**
+ * Computes material balance (mover's material minus opponent's material) in pawns.
+ */
+export function computeMaterialDiff(pos: Position, perspective: Color): number {
+  let diff = 0;
+  for (const [, piece] of pos.board) {
+    const val = PIECE_VALUES[piece.role];
+    diff += piece.color === perspective ? val : -val;
+  }
+  return diff;
 }
 
 /**
@@ -129,6 +158,115 @@ export function moveAccuracy(deltaW: number): number {
   return clamp(raw, 0, 100);
 }
 
+function isBrilliantSacrifice(
+  prevNode: MoveNode,
+  currNode: MoveNode,
+  moverColor: Color,
+  deltaW: number,
+  winAfterForMover: number,
+  bestMaxDeltaW: number
+): boolean {
+  if (deltaW > bestMaxDeltaW || winAfterForMover < 45 || !currNode.uci) {
+    return false;
+  }
+
+  const prevPos = positionFromFen(prevNode.fen);
+  const currPos = positionFromFen(currNode.fen);
+  const move = parseUci(currNode.uci);
+  if (!prevPos || !currPos || !move || !isNormal(move)) {
+    return false;
+  }
+
+  const movedPiece = prevPos.board.get(move.from);
+  if (!movedPiece) return false;
+  const movedVal = PIECE_VALUES[movedPiece.role];
+  if (movedVal < 3) {
+    // Require at least a minor piece (knight/bishop/rook/queen) for sacrifice check
+    return false;
+  }
+
+  const capturedPiece = prevPos.board.get(move.to);
+  const capturedVal = capturedPiece ? PIECE_VALUES[capturedPiece.role] : 0;
+  const matBefore = computeMaterialDiff(prevPos, moverColor);
+  const matAfter = computeMaterialDiff(currPos, moverColor);
+
+  // Case A: Mover ends the move strictly down material compared to start of game/position
+  if (matAfter < 0 && matAfter < matBefore) {
+    return true;
+  }
+
+  // Case B: Moved piece lands on a square attacked by a strictly lesser enemy piece / pawn
+  if (capturedVal < movedVal) {
+    const attackers = currPos.kingAttackers(
+      move.to,
+      opposite(moverColor),
+      currPos.board.occupied
+    );
+    for (const sq of attackers) {
+      const attacker = currPos.board.get(sq);
+      if (attacker && attacker.role !== 'king' && PIECE_VALUES[attacker.role] < movedVal) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+function isGreatMove(
+  prevNode: MoveNode,
+  currNode: MoveNode,
+  moverColor: Color,
+  playedMatchesBest: boolean,
+  deltaW: number,
+  winBeforeForMover: number,
+  winAfterForMover: number,
+  evalBefore: NormalizedScore,
+  evalAfter: NormalizedScore
+): boolean {
+  if (!playedMatchesBest || deltaW > 1 || currNode.ply <= 4) {
+    return false;
+  }
+
+  // 1. Saves a losing/difficult position (<= 38% win) back to >= 45%
+  if (winBeforeForMover <= 38 && winAfterForMover >= 45) {
+    return true;
+  }
+
+  // 2. Decisive turning point in a balanced/unclear position (eval jumps substantially)
+  const cpBeforeMover =
+    evalBefore.type === 'cp'
+      ? moverColor === 'white'
+        ? evalBefore.value
+        : -evalBefore.value
+      : null;
+  const cpAfterMover =
+    evalAfter.type === 'cp'
+      ? moverColor === 'white'
+        ? evalAfter.value
+        : -evalAfter.value
+      : null;
+
+  if (
+    winBeforeForMover >= 40 &&
+    winBeforeForMover <= 65 &&
+    winAfterForMover >= 70
+  ) {
+    return true;
+  }
+
+  if (cpBeforeMover !== null && cpAfterMover !== null && cpBeforeMover < 150 && cpAfterMover >= 250) {
+    return true;
+  }
+
+  // 3. Critical tactical defense under check or forcing mate
+  if (prevNode.isCheck && winAfterForMover >= 50 && currNode.ply > 8) {
+    return true;
+  }
+
+  return false;
+}
+
 export function classifyDeltaW(
   deltaW: number,
   playedMatchesBest: boolean,
@@ -161,6 +299,7 @@ export function classifyGame(
     ...DEFAULT_CLASSIFIER_CONFIG,
     ...configOverrides,
   };
+  const bookLastPly = config.bookLastPly ?? 0;
 
   const movesByPly: Record<number, ClassifiedMove> = {};
   const movesByNodeId: Record<string, ClassifiedMove> = {};
@@ -199,7 +338,57 @@ export function classifyGame(
     const accuracy = moveAccuracy(deltaW);
     const playedMatchesBest =
       beforeEval.bestMoveUci !== null && currNode.uci === beforeEval.bestMoveUci;
-    const classification = classifyDeltaW(deltaW, playedMatchesBest, config);
+
+    const winBeforeForMover =
+      currNode.moverColor === 'white' ? winBeforeWhite : 100 - winBeforeWhite;
+    const winAfterForMover =
+      currNode.moverColor === 'white' ? winAfterWhite : 100 - winAfterWhite;
+
+    let classification: MoveClassification;
+    if (bookLastPly > 0 && currNode.ply <= bookLastPly && deltaW <= config.goodMaxDeltaW) {
+      classification = 'book';
+    } else if (
+      isBrilliantSacrifice(
+        prevNode,
+        currNode,
+        currNode.moverColor,
+        deltaW,
+        winAfterForMover,
+        config.bestMaxDeltaW
+      )
+    ) {
+      classification = 'brilliant';
+    } else if (
+      isGreatMove(
+        prevNode,
+        currNode,
+        currNode.moverColor,
+        playedMatchesBest,
+        deltaW,
+        winBeforeForMover,
+        winAfterForMover,
+        beforeEval.score,
+        afterEval.score
+      )
+    ) {
+      classification = 'great';
+    } else {
+      classification = classifyDeltaW(deltaW, playedMatchesBest, config);
+    }
+
+    const bestPvUci =
+      beforeEval.bestPvUci && beforeEval.bestPvUci.length > 0
+        ? beforeEval.bestPvUci.slice(0, 6)
+        : beforeEval.bestMoveUci
+          ? [beforeEval.bestMoveUci]
+          : [];
+
+    const followUpPvUci =
+      afterEval.bestPvUci && afterEval.bestPvUci.length > 0
+        ? afterEval.bestPvUci.slice(0, 6)
+        : afterEval.bestMoveUci
+          ? [afterEval.bestMoveUci]
+          : [];
 
     const classified: ClassifiedMove = {
       ply: currNode.ply,
@@ -212,8 +401,11 @@ export function classifyGame(
       winAfterWhite,
       deltaW,
       accuracy,
+      evalBefore: beforeEval.score,
       evalAfter: afterEval.score,
       bestMoveUci: beforeEval.bestMoveUci,
+      bestPvUci,
+      followUpPvUci,
     };
 
     movesByPly[currNode.ply] = classified;

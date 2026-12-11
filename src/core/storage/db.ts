@@ -5,6 +5,7 @@ export interface EvalCacheEntry {
   scoreCp: number | null;
   scoreMate: number | null;
   bestMoveUci: string | null;
+  bestPvUci?: string[];
   depth: number;
   nodes: number;
   updatedAt: number;
@@ -24,6 +25,7 @@ export interface SavedGameRecord {
   opening: string | null;
   whiteAccuracy: number | null;
   blackAccuracy: number | null;
+  userSide?: 'white' | 'black' | null;
   pgn: string;
   source: SavedGameSource;
   createdAt: number;
@@ -66,6 +68,10 @@ export class ChessAnalyzerDB extends Dexie {
       evalCache: '&normalizedFen, updatedAt, nodes',
     });
     this.version(2).stores({
+      evalCache: '&normalizedFen, updatedAt, nodes',
+      games: '&id, updatedAt, createdAt, source',
+    });
+    this.version(3).stores({
       evalCache: '&normalizedFen, updatedAt, nodes',
       games: '&id, updatedAt, createdAt, source',
     });
@@ -121,6 +127,7 @@ export async function putCachedEval(
       scoreCp: entry.scoreCp,
       scoreMate: entry.scoreMate,
       bestMoveUci: entry.bestMoveUci,
+      bestPvUci: entry.bestPvUci ? entry.bestPvUci.slice(0, 6) : undefined,
       depth: entry.depth,
       nodes: entry.nodes,
       updatedAt: entry.updatedAt ?? Date.now(),
@@ -147,6 +154,7 @@ export async function saveGame(input: NewSavedGameInput): Promise<SavedGameRecor
       opening: input.opening ?? existing?.opening ?? null,
       whiteAccuracy: input.whiteAccuracy ?? existing?.whiteAccuracy ?? null,
       blackAccuracy: input.blackAccuracy ?? existing?.blackAccuracy ?? null,
+      userSide: input.userSide ?? existing?.userSide ?? null,
       pgn: input.pgn,
       source: input.source,
       createdAt: existing?.createdAt ?? now,

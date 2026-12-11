@@ -1,6 +1,7 @@
 import type { ReviewProgress } from '../../core/analysis/batchReviewer';
 import type { GameReviewSummary, SideSummary } from '../../core/analysis/classifier';
 import type { DetectedOpening } from '../../core/analysis/openingBook';
+import { IconCheck, IconSave, IconSpark, IconTarget, IconTrash } from '../Icons';
 
 interface ReviewPanelProps {
   opening: DetectedOpening | null;
@@ -89,7 +90,7 @@ export function ReviewPanel({
       className="tempered-glass panel-enter rounded-xl p-4"
       aria-label="Game review summary"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="min-w-0 flex-1">
           <span className="font-mono-tabular block text-[11px] font-semibold tracking-wider text-[#a1a6b0] uppercase">
             [// GAME REVIEW]
@@ -117,9 +118,11 @@ export function ReviewPanel({
             <button
               type="button"
               onClick={onSaveToVault}
-              className="rounded-lg border border-white/12 bg-[#201e1b] px-2.5 py-2 text-[11px] font-medium text-[#d7dae0] transition-colors hover:border-white/25 hover:text-[#f5f7fa]"
+              title="Save game to local IndexedDB Vault"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/14 bg-[#262421] px-3 py-2 text-xs font-semibold text-[#f5f7fa] transition-transform duration-150 hover:border-white/30 hover:bg-[#312e2a] active:scale-[0.98]"
             >
-              {isSaved ? 'Saved' : 'Save'}
+              {isSaved ? <IconCheck className="h-3.5 w-3.5 text-[#d4f854]" /> : <IconSave className="h-3.5 w-3.5" />}
+              <span>{isSaved ? 'Saved' : 'Save'}</span>
             </button>
           )}
 
@@ -127,18 +130,20 @@ export function ReviewPanel({
             <button
               type="button"
               onClick={onCancelReview}
-              className="rounded-lg border border-red-400/40 bg-red-500/15 px-3.5 py-2 text-xs font-bold tracking-wide text-red-200 uppercase transition-colors hover:bg-red-500/25"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-400/40 bg-red-500/15 px-3.5 py-2 text-xs font-bold tracking-wide text-red-200 uppercase transition-colors hover:bg-red-500/25 active:scale-[0.98]"
             >
-              Cancel
+              <IconTrash className="h-3.5 w-3.5" />
+              <span>Cancel</span>
             </button>
           ) : (
             <button
               type="button"
               disabled={!hasMoves}
               onClick={onStartReview}
-              className="rounded-lg bg-[#d4f854] px-3.5 py-2 text-xs font-bold tracking-wide text-[#161512] uppercase transition-transform duration-150 hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#d4f854] px-3.5 py-2 text-xs font-bold tracking-wide text-[#161512] uppercase transition-transform duration-150 hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {summary ? 'Re-Review' : 'Review Game'}
+              <IconSpark className="h-3.5 w-3.5" />
+              <span>{summary ? 'Re-Review' : 'Review Game'}</span>
             </button>
           )}
         </div>
@@ -172,9 +177,10 @@ export function ReviewPanel({
             <button
               type="button"
               onClick={onStartDrill}
-              className="w-full rounded-lg border border-[#d4f854]/45 bg-[#d4f854]/12 px-3 py-2 text-xs font-bold tracking-wide text-[#d4f854] uppercase transition-colors hover:bg-[#d4f854]/20"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#d4f854] px-3 py-2 text-xs font-bold tracking-wide text-[#161512] uppercase transition-transform duration-150 hover:brightness-105 active:scale-[0.98]"
             >
-              Retry Mistakes ({mistakeCount})
+              <IconTarget className="h-4 w-4" />
+              <span>Retry Mistakes ({mistakeCount})</span>
             </button>
           )}
         </div>

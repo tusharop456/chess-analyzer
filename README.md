@@ -42,7 +42,9 @@ Open the local URL printed by Vite. In **Paste PGN**, replace the sample with th
 
 The worker selects the threaded engine when the page is cross-origin isolated and the single-threaded build otherwise. It requests up to four threads in threaded mode and sets a 32 MB hash table. The review budgets are 80,000 nodes for the multithreaded desktop path and 30,000 for the single-threaded or mobile path. These are search limits. Review time varies with hardware, game length and cache hits.
 
-The cache key omits the halfmove and fullmove counters to reuse transpositions. This can conflate positions with different draw histories. Treat move labels and accuracy estimates as analysis aids. Search limits can change the preferred line.
+The [evaluation key](src/core/engine/searchHistory.ts) includes the full FEN and the available reversible move sequence. Two positions can look identical while differing in repetition history or distance to the fifty-move threshold. The worker receives the validated move sequence when available. Older four-field evaluation entries stay on disk and are ignored. Saved games are unaffected.
+
+A standalone FEN cannot supply earlier repetitions. The engine falls back to FEN if replay fails. Search limits can change the preferred line, and a review label cannot adjudicate a draw claim.
 
 ## Where the game goes
 

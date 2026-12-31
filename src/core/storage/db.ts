@@ -1,3 +1,4 @@
+import { evaluationKey, type SearchHistory } from '../engine/searchHistory';
 import Dexie, { type Table } from 'dexie';
 
 export interface EvalCacheEntry {
@@ -37,7 +38,7 @@ export type NewSavedGameInput = Omit<SavedGameRecord, 'id' | 'createdAt' | 'upda
 };
 
 /**
- * Strips halfmove clock and fullmove counter so transpositions share cache entries.
+ * Opening-book identity only. Evaluation rows use evaluationKey and retain draw history.
  * Keeps: <pieces> <turn> <castling> <epSquare>
  */
 export function normalizeFenForCache(fen: string): string {
@@ -92,13 +93,14 @@ function getDb(): ChessAnalyzerDB | null {
 
 export async function getCachedEval(
   fen: string,
-  minNodes = 0
+  minNodes = 0,
+  history?: SearchHistory
 ): Promise<EvalCacheEntry | null> {
   const db = getDb();
   if (!db) return null;
 
   try {
-    const key = normalizeFenForCache(fen);
+    const key = evaluationKey(fen, history);
     const entry = await db.evalCache.get(key);
     if (!entry) return null;
     if (entry.nodes < minNodes) return null;
@@ -110,13 +112,14 @@ export async function getCachedEval(
 
 export async function putCachedEval(
   fen: string,
-  entry: NewEvalCacheEntry
+  entry: NewEvalCacheEntry,
+  history?: SearchHistory
 ): Promise<void> {
   const db = getDb();
   if (!db) return;
 
   try {
-    const normalizedFen = normalizeFenForCache(fen);
+    const normalizedFen = evaluationKey(fen, history);
     const existing = await db.evalCache.get(normalizedFen);
     if (existing && existing.nodes > entry.nodes) {
       return;

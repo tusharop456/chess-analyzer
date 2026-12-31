@@ -1,3 +1,4 @@
+import { evaluationKey, historyForPath } from './core/engine/searchHistory';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DrawShape } from 'chessground/draw';
 import type { Key } from 'chessground/types';
@@ -93,6 +94,7 @@ export function App() {
 
   const [engineStatus, setEngineStatus] = useState<EngineControllerStatus>('loading');
   const [multiThreaded, setMultiThreaded] = useState<boolean>(false);
+  const liveSearch = useRef<{ id: number; key: string } | null>(null);
   const [analysisByFen, setAnalysisByFen] = useState<Record<string, EngineAnalysis>>({});
 
   const [isReviewing, setIsReviewing] = useState(false);
@@ -127,9 +129,11 @@ export function App() {
     });
 
     const unsubAnalysis = controller.onAnalysis((analysis) => {
+      const search = liveSearch.current;
+      if (!search || search.id !== analysis.searchId) return;
       setAnalysisByFen((prev) => ({
         ...prev,
-        [analysis.fen]: analysis,
+        [search.key]: analysis,
       }));
     });
 
@@ -149,7 +153,12 @@ export function App() {
     followUpPreview ? followUpPreview.positions[followUpPreview.step] ?? null : null;
 
   const evalTargetFen = activeFollowUpPos ? activeFollowUpPos.fen : currentNode.fen;
-  const currentAnalysis = analysisByFen[evalTargetFen] ?? null;
+  const searchHistory = useMemo(() => {
+    void treeVersion;
+    return activeFollowUpPos ? undefined : historyForPath(tree.getPathToCurrent());
+  }, [tree, treeVersion, activeFollowUpPos]);
+  const searchKey = evaluationKey(evalTargetFen, searchHistory);
+  const currentAnalysis = analysisByFen[searchKey] ?? null;
 
   useEffect(() => {
     const controller = engineRef.current;
@@ -163,8 +172,9 @@ export function App() {
       return;
     }
 
-    controller.analyzePosition(evalTargetFen, { depth: 16 });
-  }, [evalTargetFen, activeFollowUpPos, currentNode.isGameOver, isReviewing, isDrillActive]);
+    const id = controller.analyzePosition(evalTargetFen, { depth: 16, history: searchHistory });
+    liveSearch.current = { id, key: searchKey };
+  }, [evalTargetFen, searchKey, searchHistory, activeFollowUpPos, currentNode.isGameOver, isReviewing, isDrillActive]);
 
   const mainlineNodes = useMemo(() => {
     void treeVersion;

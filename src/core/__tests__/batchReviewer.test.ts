@@ -14,7 +14,7 @@ import type { SingleEvalResult } from '../engine/engineController';
 import { normalizeFenForCache, type EvalCacheEntry } from '../storage/db';
 
 describe('BatchReviewer & OpeningBook', () => {
-  it('normalizes FENs to 4 fields for transposition cache hits', () => {
+  it('normalizes FENs to 4 fields for opening-book transpositions', () => {
     const f1 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
     const f2 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 4 12';
     expect(normalizeFenForCache(f1)).toBe(

@@ -1,3 +1,4 @@
+import { historyForPath, type SearchHistory } from '../engine/searchHistory';
 import { makeSanAndPlay } from 'chessops/san';
 import type { Color, Role, SquareName } from 'chessops/types';
 import { makeUci, parseUci } from 'chessops/util';
@@ -18,6 +19,7 @@ export interface DrillItem {
   ply: number;
   moveNumber: number;
   fenBefore: string;
+  history?: SearchHistory;
   dests: BoardDests;
   isCheck: boolean;
   playedSan: string;
@@ -81,6 +83,7 @@ export function extractMistakeDrills(
       ply: currNode.ply,
       moveNumber: currNode.moveNumber,
       fenBefore: prevNode.fen,
+      history: historyForPath(mainlineNodes, i - 1),
       dests: prevNode.dests,
       isCheck: prevNode.isCheck,
       playedSan: classified.san,
@@ -282,7 +285,11 @@ export class DrillSession {
 
     pos.play(move);
     const resultingFen = snapshotPosition(pos).fen;
-    const cached = await getCachedEval(resultingFen, 0);
+    const history = resultingFen.split(' ')[4] === '0' ? undefined : {
+      baseFen: item.history?.baseFen ?? item.fenBefore,
+      moves: [...(item.history?.moves ?? []), playedUci],
+    };
+    const cached = await getCachedEval(resultingFen, 0, history);
     if (cached) {
       const score =
         cached.scoreMate !== null

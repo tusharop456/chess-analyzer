@@ -28,7 +28,7 @@ function resolveExecutablePath() {
 
 async function run() {
   const executablePath = resolveExecutablePath();
-  const browser = await chromium.launch({
+  const server = await chromium.launchServer({
     executablePath,
     headless: true,
     args: ['--no-sandbox', '--disable-gpu-sandbox'],
@@ -41,6 +41,7 @@ async function run() {
   };
 
   try {
+    const browser = await chromium.connect(server.wsEndpoint());
     const context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
     });
@@ -193,6 +194,8 @@ async function run() {
       `scrollWidth=${mobileMetrics.scrollWidth} <= innerWidth=${mobileMetrics.innerWidth}, syncBtnVisible=${mobileMetrics.syncBtnVisible}`
     );
 
+    // Unload engine workers before draining the browser context.
+    await page.goto('about:blank', { timeout: 10000 });
     await context.close();
 
     const zeroErrors =
@@ -209,7 +212,18 @@ async function run() {
       process.exitCode = 1;
     }
   } finally {
-    await browser.close();
+    // Bound teardown to this runner's own child process, even on assertion failure.
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      void server.kill().catch(console.error);
+    }, 10000);
+    try {
+      await server.close();
+    } finally {
+      clearTimeout(timer);
+    }
+    if (timedOut) throw new Error('Chromium did not exit gracefully within 10 seconds');
   }
 }
 

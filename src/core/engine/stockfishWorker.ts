@@ -59,13 +59,21 @@ export class StockfishWorkerClient implements UciTransport {
     };
   }
 
-  public terminate(): void {
+  private releaseWorker(): void {
     this.ready = false;
     if (this.worker) {
+      this.worker.onmessage = null;
+      this.worker.onerror = null;
       this.worker.terminate();
       this.worker = null;
     }
+  }
+
+  public terminate(): void {
+    this.releaseWorker();
     this.setStatus('terminated');
+    this.lineListeners.clear();
+    this.statusListeners.clear();
   }
 
   private initWorker(): void {
@@ -84,12 +92,14 @@ export class StockfishWorkerClient implements UciTransport {
         }
       };
       this.worker.onerror = () => {
+        this.releaseWorker();
         this.setStatus('error');
       };
 
       this.setStatus('loading');
       this.send('uci');
     } catch {
+      this.releaseWorker();
       this.setStatus('error');
     }
   }

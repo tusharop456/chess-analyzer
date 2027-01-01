@@ -1,3 +1,4 @@
+import { historyForPath, type SearchHistory } from '../engine/searchHistory';
 import type { MoveNode } from '../chess/moveTree';
 import type { SingleEvalResult } from '../engine/engineController';
 import type { NormalizedScore } from '../engine/uciParser';
@@ -30,13 +31,14 @@ export interface ReviewEngineLike {
   evaluatePositionOnce(
     fen: string,
     nodes: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    history?: SearchHistory
   ): Promise<SingleEvalResult>;
 }
 
 export interface ReviewCacheLike {
-  getCachedEval(fen: string, minNodes?: number): Promise<EvalCacheEntry | null>;
-  putCachedEval(fen: string, entry: NewEvalCacheEntry): Promise<void>;
+  getCachedEval(fen: string, minNodes?: number, history?: SearchHistory): Promise<EvalCacheEntry | null>;
+  putCachedEval(fen: string, entry: NewEvalCacheEntry, history?: SearchHistory): Promise<void>;
 }
 
 export interface BatchReviewOptions {
@@ -139,7 +141,7 @@ export class BatchReviewer {
     try {
       engine.setMultiPv(1);
 
-      for (const node of mainlineNodes) {
+      for (const [index, node] of mainlineNodes.entries()) {
         if (signal.aborted) {
           throw new Error('Review aborted');
         }
@@ -151,7 +153,8 @@ export class BatchReviewer {
           continue;
         }
 
-        const cached = await cache.getCachedEval(node.fen, targetNodes);
+        const history = historyForPath(mainlineNodes, index);
+        const cached = await cache.getCachedEval(node.fen, targetNodes, history);
         if (signal.aborted) {
           throw new Error('Review aborted');
         }
@@ -164,7 +167,7 @@ export class BatchReviewer {
           continue;
         }
 
-        const result = await engine.evaluatePositionOnce(node.fen, targetNodes, signal);
+        const result = await engine.evaluatePositionOnce(node.fen, targetNodes, signal, history);
 
         evalsByPly[node.ply] = {
           score: result.score,
@@ -181,7 +184,7 @@ export class BatchReviewer {
           bestPvUci: result.bestPvUci,
           depth: result.depth,
           nodes: result.nodes,
-        });
+        }, history);
 
         completed += 1;
         options.onProgress?.({ completed, total, cachedHits });

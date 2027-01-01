@@ -162,3 +162,14 @@ describe('EngineController', () => {
     controller.destroy();
   });
 });
+
+it('rejects in-flight and subsequent searches when the transport shuts down', async () => {
+  const transport = new MockUciTransport();
+  const controller = new EngineController({ transport });
+  transport.setReady();
+  const pending = controller.evaluatePositionOnce(WHITE_START_FEN, 30000);
+  transport.terminate();
+  await expect(pending).rejects.toThrow('Engine unavailable');
+  await expect(controller.evaluatePositionOnce(WHITE_START_FEN, 30000)).rejects.toThrow('Engine unavailable');
+  controller.destroy();
+});

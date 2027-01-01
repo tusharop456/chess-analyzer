@@ -1,3 +1,4 @@
+import { analysisPositionCommand, type SearchHistory } from './searchHistory';
 import {
   StockfishWorkerClient,
   type TransportStatus,
@@ -30,6 +31,7 @@ export interface EngineAnalysis {
 }
 
 export interface AnalyzeOptions {
+  history?: SearchHistory;
   depth?: number;
   movetime?: number;
   nodes?: number;
@@ -61,6 +63,7 @@ interface PendingOneShot {
 }
 
 interface PendingSearch {
+  history?: SearchHistory;
   searchId: number;
   fen: string;
   goCommand: string;
@@ -193,7 +196,7 @@ export class EngineController {
         return;
       }
 
-      this.pendingSearch = { searchId, fen, goCommand };
+      this.pendingSearch = { searchId, fen, goCommand, history: options?.history };
       this.tryFlushPendingSearch();
     };
 
@@ -212,8 +215,12 @@ export class EngineController {
   public evaluatePositionOnce(
     fen: string,
     nodes: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    history?: SearchHistory
   ): Promise<SingleEvalResult> {
+    if (this.transportStatus === 'error' || this.transportStatus === 'terminated') {
+      return Promise.reject(new Error('Engine unavailable'));
+    }
     if (signal?.aborted) {
       return Promise.reject(new Error('Evaluation aborted'));
     }
@@ -267,6 +274,7 @@ export class EngineController {
       this.pendingSearch = {
         searchId,
         fen,
+        history,
         goCommand: `go nodes ${targetNodes}`,
       };
       this.tryFlushPendingSearch();
@@ -306,6 +314,7 @@ export class EngineController {
 
     this.unsubRawLine();
     this.unsubTransportStatus();
+    this.transportStatus = 'terminated';
     this.transport.terminate();
     this.setStatus('terminated');
   }
@@ -314,6 +323,11 @@ export class EngineController {
     if (transportStatus === 'loading') {
       this.setStatus('loading');
       return;
+    }
+    if (transportStatus === 'error' || transportStatus === 'terminated') {
+      this.pendingSearch = null;
+      this.inFlightSearchId = null;
+      this.rejectOneShot(new Error('Engine unavailable'));
     }
     if (transportStatus === 'error') {
       this.setStatus('error');
@@ -355,7 +369,7 @@ export class EngineController {
     this.activeLines.clear();
     this.setStatus('searching');
 
-    this.transport.send(`position fen ${next.fen}`);
+    this.transport.send(analysisPositionCommand(next.fen, next.history));
     this.transport.send(next.goCommand);
   }
 

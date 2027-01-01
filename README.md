@@ -4,6 +4,51 @@ Review a game in the browser, find where the evaluation changed and replay the p
 
 **React · TypeScript · Chessground · chessops · Stockfish.js · Dexie**
 
+**Why did 5.Nxf7 lose the advantage?** Follow the engine line, then retry the position with a hint. This training game was imported and reviewed with browser networking disabled after the app was cached.
+
+[![Stockfish review marks the knight capture on f7 as a blunder](docs/assets/screenshots/overview.webp)](docs/assets/demos/walkthrough.mp4)
+
+**[Watch the walkthrough (MP4)](docs/assets/demos/walkthrough.mp4)** · [11-second preview](docs/assets/demos/preview.gif)
+
+<details>
+<summary>Explore the workflow · desktop and mobile</summary>
+
+**Paste a seven-move training game**
+
+![Paste a seven-move training game](docs/assets/screenshots/import.webp)
+
+**Stockfish searches positions in the browser**
+
+![Stockfish searches positions in the browser](docs/assets/screenshots/search.webp)
+
+**Compare accuracy and move classifications**
+
+![Compare accuracy and move classifications](docs/assets/screenshots/review.webp)
+
+**Step through the suggested continuation**
+
+![Step through the suggested continuation](docs/assets/screenshots/critical.webp)
+
+**Reveal the bishop move in the retry drill**
+
+![Reveal the bishop move in the retry drill](docs/assets/screenshots/solution.webp)
+
+<img src="docs/assets/screenshots/mobile.webp" width="300" alt="Retry drill on a phone-sized screen">
+
+</details>
+
+### System architecture
+
+```mermaid
+flowchart LR
+  P[PGN] --> T[chessops move tree]
+  T --> R[Batch review]
+  R <-->|Cached evaluations| D[(Dexie / IndexedDB)]
+  R <-->|UCI via controller| W[Stockfish WASM worker]
+  R --> C[Move classification]
+  C --> U[React review and drills]
+```
+
 ## Try a three-move opening
 
 Use Node.js 24 LTS or 26 with npm. The [lockfile](package-lock.json) pins Vite 8 and Vitest 5. Use a modern browser with Web Workers, WebAssembly and IndexedDB.
